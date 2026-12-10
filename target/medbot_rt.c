@@ -1,14 +1,14 @@
 /*
- * QNX MedBot RT v1.0 — Surgical Robotics & Medical Safety Controller
+ * QNX MedBot RT v2.0 — Surgical Robotics & IEC 62304 Safety Controller
  * Built natively for QNX Neutrino 8.0 (x86_64 & aarch64le)
  *
  * Features:
  *  - Native QNX Resource Manager (/dev/medbot)
- *  - 50 Hz 6-DOF Surgical Arm Kinematics & PID Joint Servo Loop
- *  - Deterministic MsgReceivePulse() + ClockCycles() Tissue Force-Limit E-STOP
- *  - Real-time Patient Vital Telemetry (ECG BPM, SpO2 %, Infusion mL/h)
+ *  - 50 Hz 6-DOF Surgical Arm Kinematics & PID Servo Loop
+ *  - Interactive Surgical Task Waypoints (BIOPSY, SUTURE, RETRACT)
+ *  - Real-Time P-QRS-T ECG Waveform + SpO2 + Infusion Telemetry
+ *  - Deterministic MsgReceivePulse() + ClockCycles() Force-Limit E-STOP
  *  - IEC 62304 /proc/<pid>/as DCMD_PROC_INFO Watchdog + Auto-Recovery
- *  - TCP :9300 JSON Telemetry & Fault/Collision Injection API
  */
 
 #include <stdio.h>
@@ -43,6 +43,12 @@ typedef enum {
     STATE_FAULT_SAFE = 2
 } med_state_t;
 
+typedef enum {
+    TASK_BIOPSY = 0,
+    TASK_SUTURE = 1,
+    TASK_RETRACT = 2
+} med_task_t;
+
 typedef struct {
     int      pid;
     int      threads;
@@ -53,7 +59,8 @@ typedef struct {
 
 typedef struct {
     med_state_t state;
-    double      j[6];          /* 6-DOF joint angles (deg) */
+    med_task_t  task;
+    double      j[6];
     double      torque_nm[6];
     double      ee_x_mm;
     double      ee_y_mm;
@@ -67,6 +74,7 @@ typedef struct {
     uint64_t    servo_ticks;
     uint64_t    recoveries;
     int         hr_bpm;
+    double      ecg_mv;
     double      spo2_pct;
     double      infusion_mlh;
     uint64_t    uptime_sec;
@@ -97,6 +105,14 @@ static const char *state_str(med_state_t s) {
         case STATE_ESTOP_FORCE: return "ESTOP_FORCE";
         case STATE_FAULT_SAFE:  return "FAULT_SAFE";
         default:                return "TRACKING";
+    }
+}
+
+static const char *task_str(med_task_t t) {
+    switch (t) {
+        case TASK_SUTURE:  return "SUTURE";
+        case TASK_RETRACT: return "RETRACT";
+        default:           return "BIOPSY";
     }
 }
 
@@ -149,6 +165,18 @@ static int scan_rt_procs(rt_proc_t *out, int max_out) {
     return count;
 }
 
+/* Synthetic P-QRS-T cardiac ECG waveform (mV) */
+static double compute_ecg_mv(double phase) {
+    double p = fmod(phase, 1.0);
+    double val = 0.0;
+    val += 0.15 * exp(-pow((p - 0.16) / 0.035, 2.0)); /* P wave */
+    val -= 0.18 * exp(-pow((p - 0.28) / 0.012, 2.0)); /* Q dip */
+    val += 1.25 * exp(-pow((p - 0.30) / 0.014, 2.0)); /* R spike */
+    val -= 0.28 * exp(-pow((p - 0.33) / 0.014, 2.0)); /* S dip */
+    val += 0.32 * exp(-pow((p - 0.52) / 0.055, 2.0)); /* T wave */
+    return val;
+}
+
 static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *ocb_ptr) {
     iofunc_ocb_t *ocb = (iofunc_ocb_t *)ocb_ptr;
     int status = iofunc_read_verify(ctp, msg, ocb, NULL);
@@ -158,8 +186,8 @@ static int io_read_handler(resmgr_context_t *ctp, io_read_t *msg, RESMGR_OCB_T *
     char buf[512];
     pthread_mutex_lock(&g_lock);
     int len = snprintf(buf, sizeof(buf),
-        "QNX MedBot RT | state=%s ee=(%.1f,%.1f,%.1f)mm force=%.2fN estop=%.2fus hr=%d spo2=%.1f%%\n",
-        state_str(g_mb.state), g_mb.ee_x_mm, g_mb.ee_y_mm, g_mb.ee_z_mm,
+        "QNX MedBot RT v2.0 | state=%s task=%s ee=(%.1f,%.1f,%.1f)mm force=%.2fN estop=%.2fus hr=%d spo2=%.1f%%\n",
+        state_str(g_mb.state), task_str(g_mb.task), g_mb.ee_x_mm, g_mb.ee_y_mm, g_mb.ee_z_mm,
         g_mb.contact_force_n, g_mb.estop_last_us, g_mb.hr_bpm, g_mb.spo2_pct);
     pthread_mutex_unlock(&g_lock);
 
@@ -244,8 +272,15 @@ static void *servo_loop_thread(void *arg) {
     uint64_t tick = 0;
     uint64_t fault_start = 0;
 
+    const double waypoints[3][6] = {
+        { 12.0, -32.0, 68.0,  5.0, 42.0,  10.0 }, /* BIOPSY */
+        { -18.0, -48.0, 88.0, 14.0, 28.0, -22.0 }, /* SUTURE */
+        { 0.0,  -72.0, 45.0,  0.0, 15.0,   0.0 }  /* RETRACT */
+    };
+
     pthread_mutex_lock(&g_lock);
     g_mb.state = STATE_TRACKING;
+    g_mb.task = TASK_BIOPSY;
     g_mb.hr_bpm = 72;
     g_mb.spo2_pct = 98.8;
     g_mb.infusion_mlh = 42.5;
@@ -274,14 +309,13 @@ static void *servo_loop_thread(void *arg) {
         double t = (double)tick * 0.04;
         if (g_mb.state == STATE_TRACKING) {
             fault_start = 0;
-            g_mb.j[0] = 25.0 * sin(t * 0.7);
-            g_mb.j[1] = -35.0 + 18.0 * cos(t * 0.5);
-            g_mb.j[2] = 65.0 + 14.0 * sin(t * 0.9);
-            g_mb.j[3] = 12.0 * cos(t * 1.1);
-            g_mb.j[4] = 45.0 + 8.0 * sin(t * 0.6);
-            g_mb.j[5] = 18.0 * sin(t * 1.3);
-            g_mb.contact_force_n = 1.5 + 0.4 * sin(t * 1.4);
-            g_mb.pid_err_mm = 0.08 + 0.03 * fabs(sin(t * 2.1));
+            const double *wp = waypoints[(int)g_mb.task];
+            for (int i = 0; i < 6; i++) {
+                double target = wp[i] + 6.0 * sin(t * (0.6 + 0.1 * i));
+                g_mb.j[i] += (target - g_mb.j[i]) * 0.12;
+            }
+            g_mb.contact_force_n = (g_mb.task == TASK_RETRACT) ? 0.35 : (1.5 + 0.4 * sin(t * 1.4));
+            g_mb.pid_err_mm = 0.07 + 0.03 * fabs(sin(t * 2.1));
             g_mb.infusion_mlh = 42.5;
         } else if (g_mb.state == STATE_ESTOP_FORCE) {
             g_mb.pid_err_mm = 0.00;
@@ -299,7 +333,6 @@ static void *servo_loop_thread(void *arg) {
             }
         }
 
-        /* Forward kinematics (mm) for 3-link planar projection */
         double r1 = 220.0, r2 = 180.0, r3 = 90.0;
         double a1 = (g_mb.j[1] * M_PI) / 180.0;
         double a2 = ((g_mb.j[1] + g_mb.j[2]) * M_PI) / 180.0;
@@ -311,10 +344,10 @@ static void *servo_loop_thread(void *arg) {
 
         for (int i = 0; i < 6; i++) {
             g_mb.torque_nm[i] = (g_mb.state == STATE_TRACKING)
-                ? (1.2 + fabs(g_mb.j[i]) * 0.05)
-                : 0.15;
+                ? (1.2 + fabs(g_mb.j[i]) * 0.05) : 0.15;
         }
-        g_mb.hr_bpm = 71 + (int)(2.5 * sin(t * 0.4));
+        g_mb.hr_bpm = 72 + (int)(2.0 * sin(t * 0.4));
+        g_mb.ecg_mv = compute_ecg_mv((double)tick * 0.024);
         g_mb.spo2_pct = 98.7 + 0.2 * cos(t * 0.3);
         pthread_mutex_unlock(&g_lock);
 
@@ -324,6 +357,17 @@ static void *servo_loop_thread(void *arg) {
 }
 
 static void handle_cmd(const char *req) {
+    if (strstr(req, "task=biopsy")) {
+        pthread_mutex_lock(&g_lock); g_mb.task = TASK_BIOPSY; pthread_mutex_unlock(&g_lock);
+        return;
+    } else if (strstr(req, "task=suture")) {
+        pthread_mutex_lock(&g_lock); g_mb.task = TASK_SUTURE; pthread_mutex_unlock(&g_lock);
+        return;
+    } else if (strstr(req, "task=retract")) {
+        pthread_mutex_lock(&g_lock); g_mb.task = TASK_RETRACT; pthread_mutex_unlock(&g_lock);
+        return;
+    }
+
     g_t0 = ClockCycles();
     if (strstr(req, "action=collision")) {
         MsgSendPulse(g_coid, 24, PULSE_ESTOP, 1);
@@ -342,9 +386,11 @@ static void build_json(char *out, size_t max_len) {
 
     int pos = snprintf(out, max_len,
         "{"
+        "\"version\":\"2.0.0\","
         "\"app\":\"QNX MedBot RT\","
         "\"os\":\"QNX Neutrino 8.0\","
         "\"state\":\"%s\","
+        "\"task\":\"%s\","
         "\"joints\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f],"
         "\"torques\":[%.2f,%.2f,%.2f,%.2f,%.2f,%.2f],"
         "\"ee_mm\":[%.1f,%.1f,%.1f],"
@@ -357,11 +403,12 @@ static void build_json(char *out, size_t max_len) {
         "\"servo_ticks\":%llu,"
         "\"recoveries\":%llu,"
         "\"hr_bpm\":%d,"
+        "\"ecg_mv\":%.3f,"
         "\"spo2_pct\":%.1f,"
         "\"infusion_mlh\":%.1f,"
         "\"uptime_sec\":%llu,"
         "\"procs\":[",
-        state_str(m.state),
+        state_str(m.state), task_str(m.task),
         m.j[0], m.j[1], m.j[2], m.j[3], m.j[4], m.j[5],
         m.torque_nm[0], m.torque_nm[1], m.torque_nm[2],
         m.torque_nm[3], m.torque_nm[4], m.torque_nm[5],
@@ -371,7 +418,7 @@ static void build_json(char *out, size_t max_len) {
         (unsigned long long)m.estop_count,
         (unsigned long long)m.servo_ticks,
         (unsigned long long)m.recoveries,
-        m.hr_bpm, m.spo2_pct, m.infusion_mlh,
+        m.hr_bpm, m.ecg_mv, m.spo2_pct, m.infusion_mlh,
         (unsigned long long)m.uptime_sec
     );
 
@@ -448,7 +495,7 @@ int main(void) {
     pthread_create(&t_pul, NULL, safety_pulse_thread, NULL);
     pthread_create(&t_srv, NULL, servo_loop_thread, NULL);
 
-    printf("QNX MedBot RT active: /dev/medbot + HTTP :%d\n", HTTP_PORT);
+    printf("QNX MedBot RT v2.0 active: /dev/medbot + HTTP :%d\n", HTTP_PORT);
     fflush(stdout);
 
     http_server_loop();

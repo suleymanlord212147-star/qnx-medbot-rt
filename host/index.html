@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QNX MedBot RT — Surgical Robotics &amp; IEC 62304 Safety Studio</title>
+  <title>QNX MedBot RT v2.0 — Surgical Robotics &amp; IEC 62304 Safety Studio</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { background: #050811; color: #e2e8f0; font-family: Inter, system-ui, sans-serif; }
@@ -20,105 +20,84 @@
         <div>
           <div class="flex items-center gap-2">
             <h1 class="text-lg font-bold text-white">QNX MedBot RT Studio</h1>
+            <span class="px-2 py-0.5 text-xs font-semibold rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">v2.0</span>
             <span id="stateBadge" class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/40">TRACKING</span>
-            <span class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">QNX Neutrino 8.0</span>
+            <span id="taskBadge" class="px-2.5 py-0.5 text-xs font-bold rounded-full bg-indigo-500/15 text-indigo-300 border border-indigo-500/40">TASK: BIOPSY</span>
           </div>
-          <p class="text-xs text-slate-400 mt-0.5">IEC 62304 Surgical Robotics · <span class="mono text-slate-300">/dev/medbot</span> + <span class="mono text-slate-300">MsgSendPulse()</span> Force E-STOP + 50 Hz 6-DOF Kinematics</p>
+          <p class="text-xs text-slate-400 mt-0.5">QNX Neutrino 8.0 · <span class="mono text-slate-300">/dev/medbot</span> + <span class="mono text-slate-300">MsgSendPulse()</span> E-STOP + Live P-QRS-T ECG + 6-DOF Waypoints</p>
         </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <button id="btnCollision" onclick="sendCmd('collision')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border border-rose-500/45 cursor-pointer">
-          ⚠ Tissue Collision (E-STOP)
-        </button>
-        <button id="btnFault" onclick="sendCmd('fault')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/45 cursor-pointer">
-          ⚡ Servo Fault
-        </button>
-        <button id="btnResume" onclick="sendCmd('resume')" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-500/45 cursor-pointer">
-          ▶ Resume Tracking
-        </button>
-        <button onclick="exportAudit()" class="px-3 py-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/60 cursor-pointer">
-          ⬇ IEC Audit JSON
-        </button>
+        <button id="btnBiopsy" onclick="setTask('biopsy')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-300 border border-indigo-500/40 cursor-pointer">🎯 Biopsy</button>
+        <button id="btnSuture" onclick="setTask('suture')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-300 border border-indigo-500/40 cursor-pointer">🧵 Suture</button>
+        <button id="btnRetract" onclick="setTask('retract')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-500/20 hover:bg-indigo-500/35 text-indigo-300 border border-indigo-500/40 cursor-pointer">↩ Retract</button>
+        <button id="btnCollision" onclick="sendCmd('collision')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-500/20 hover:bg-rose-500/35 text-rose-300 border border-rose-500/45 cursor-pointer">⚠ Force E-STOP</button>
+        <button id="btnFault" onclick="sendCmd('fault')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/45 cursor-pointer">⚡ Servo Fault</button>
+        <button id="btnResume" onclick="sendCmd('resume')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-300 border border-emerald-500/45 cursor-pointer">▶ Resume</button>
+        <button onclick="exportAudit()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/60 cursor-pointer">⬇ Audit JSON</button>
       </div>
     </header>
 
     <!-- KPI Row -->
     <section class="grid grid-cols-2 md:grid-cols-6 gap-3">
-      <div class="panel rounded-xl p-3.5">
-        <div class="text-xs text-slate-400">Contact Force</div>
-        <div id="kForce" class="text-2xl font-bold text-cyan-300 mono mt-1">-- N</div>
-        <div class="text-[11px] text-slate-400 mt-1 mono">Limit: 12.0 N</div>
-      </div>
-      <div class="panel rounded-xl p-3.5">
-        <div class="text-xs text-slate-400">E-STOP Pulse</div>
-        <div id="kEstop" class="text-2xl font-bold text-rose-300 mono mt-1">-- µs</div>
-        <div id="kEstopAvg" class="text-[11px] text-slate-400 mt-1 mono">avg -- µs</div>
-      </div>
-      <div class="panel rounded-xl p-3.5">
-        <div class="text-xs text-slate-400">PID Track Error</div>
-        <div id="kErr" class="text-2xl font-bold text-emerald-300 mono mt-1">-- mm</div>
-        <div id="kTicks" class="text-[11px] text-slate-400 mt-1 mono">0 servo ticks</div>
-      </div>
-      <div class="panel rounded-xl p-3.5">
-        <div class="text-xs text-slate-400">Patient ECG</div>
-        <div id="kHr" class="text-2xl font-bold text-rose-400 mono mt-1">-- BPM</div>
-        <div id="kSpo2" class="text-[11px] text-slate-400 mt-1 mono">SpO2: --%</div>
-      </div>
-      <div class="panel rounded-xl p-3.5">
-        <div class="text-xs text-slate-400">Infusion Pump</div>
-        <div id="kInf" class="text-2xl font-bold text-indigo-300 mono mt-1">-- mL/h</div>
-        <div class="text-[11px] text-slate-400 mt-1 mono">Auto-cut on E-STOP</div>
-      </div>
-      <div class="panel rounded-xl p-3.5">
-        <div class="text-xs text-slate-400">End-Effector XYZ</div>
-        <div id="kEe" class="text-sm font-bold text-purple-300 mono mt-2">--</div>
-        <div id="kUp" class="text-[11px] text-slate-400 mt-1 mono">uptime 0s</div>
-      </div>
+      <div class="panel rounded-xl p-3.5"><div class="text-xs text-slate-400">Contact Force</div><div id="kForce" class="text-2xl font-bold text-cyan-300 mono mt-1">-- N</div><div class="text-[11px] text-slate-400 mt-1 mono">Limit: 12.0 N</div></div>
+      <div class="panel rounded-xl p-3.5"><div class="text-xs text-slate-400">E-STOP Pulse</div><div id="kEstop" class="text-2xl font-bold text-rose-300 mono mt-1">-- µs</div><div id="kEstopAvg" class="text-[11px] text-slate-400 mt-1 mono">avg -- µs</div></div>
+      <div class="panel rounded-xl p-3.5"><div class="text-xs text-slate-400">PID Track Error</div><div id="kErr" class="text-2xl font-bold text-emerald-300 mono mt-1">-- mm</div><div id="kTicks" class="text-[11px] text-slate-400 mt-1 mono">0 ticks</div></div>
+      <div class="panel rounded-xl p-3.5"><div class="text-xs text-slate-400">Patient ECG</div><div id="kHr" class="text-2xl font-bold text-rose-400 mono mt-1">-- BPM</div><div id="kSpo2" class="text-[11px] text-slate-400 mt-1 mono">SpO2: --%</div></div>
+      <div class="panel rounded-xl p-3.5"><div class="text-xs text-slate-400">Infusion Pump</div><div id="kInf" class="text-2xl font-bold text-indigo-300 mono mt-1">-- mL/h</div><div class="text-[11px] text-slate-400 mt-1 mono">Auto-cut on fault</div></div>
+      <div class="panel rounded-xl p-3.5"><div class="text-xs text-slate-400">End-Effector XYZ</div><div id="kEe" class="text-sm font-bold text-purple-300 mono mt-2">--</div><div id="kUp" class="text-[11px] text-slate-400 mt-1 mono">uptime 0s</div></div>
     </section>
 
-    <!-- Robotic Arm Kinematics SVG + Joint Telemetry -->
+    <!-- Middle Row: Arm Kinematics + Live ECG & Force Waveform -->
     <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <div class="panel rounded-2xl p-4">
         <div class="flex items-center justify-between mb-2">
-          <div>
-            <h2 class="text-sm font-semibold text-white">Live 6-DOF Robotic Arm Kinematics</h2>
-            <p class="text-xs text-slate-400">Real-time planar joint projection from QNX 50 Hz servo loop</p>
-          </div>
+          <div><h2 class="text-sm font-semibold text-white">Live 6-DOF Surgical Arm Kinematics</h2><p class="text-xs text-slate-400">Planar joint projection from QNX 50 Hz servo loop</p></div>
           <span class="text-xs mono text-cyan-300">mm workspace</span>
         </div>
-        <div class="w-full h-56 bg-slate-950/75 rounded-xl border border-slate-800 p-2">
-          <svg id="armSvg" viewBox="0 0 520 220" class="w-full h-full"></svg>
+        <div class="w-full h-48 bg-slate-950/75 rounded-xl border border-slate-800 p-2">
+          <svg id="armSvg" viewBox="0 0 520 200" class="w-full h-full"></svg>
         </div>
       </div>
 
       <div class="panel rounded-2xl p-4">
-        <h2 class="text-sm font-semibold text-white mb-1">6-DOF Joint Angles &amp; Motor Torques</h2>
-        <p class="text-xs text-slate-400 mb-2">Closed-loop PID actuator telemetry</p>
-        <div id="jointBars" class="space-y-2 text-xs mono"></div>
+        <div class="flex items-center justify-between mb-2">
+          <div><h2 class="text-sm font-semibold text-white">Live Patient ECG (P-QRS-T) &amp; Tissue Force</h2><p class="text-xs text-slate-400">Real-time biomedical &amp; haptic telemetry stream</p></div>
+          <div class="flex items-center gap-3 text-xs mono"><span class="text-rose-400">● ECG (mV)</span><span class="text-cyan-300">● Force (N)</span></div>
+        </div>
+        <div class="w-full h-48 bg-slate-950/75 rounded-xl border border-slate-800 p-2">
+          <svg id="ecgSvg" viewBox="0 0 600 180" class="w-full h-full"></svg>
+        </div>
       </div>
     </section>
 
-    <!-- Bottom Row: /proc Kernel Health + IEC 62304 Safety Log -->
-    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <!-- Bottom Row: Joint Torques + /proc Watchdog + IEC Log -->
+    <section class="grid grid-cols-1 lg:grid-cols-3 gap-4">
       <div class="panel rounded-2xl p-4">
-        <h2 class="text-sm font-semibold text-white mb-1">QNX <span class="mono text-cyan-300">/proc</span> RTOS Watchdog</h2>
-        <p class="text-xs text-slate-400 mb-2">Native <span class="mono">DCMD_PROC_INFO</span> + <span class="mono">MAPDEBUG_BASE</span> scan</p>
+        <h2 class="text-sm font-semibold text-white mb-2">6-DOF Joint Angles &amp; Torques</h2>
+        <div id="jointBars" class="space-y-2 text-xs mono"></div>
+      </div>
+
+      <div class="panel rounded-2xl p-4">
+        <h2 class="text-sm font-semibold text-white mb-2">QNX <span class="mono text-cyan-300">/proc</span> RTOS Watchdog</h2>
         <table class="w-full text-left text-xs mono">
-          <thead><tr class="text-slate-400 border-b border-slate-800"><th class="py-1.5 pr-3">PID</th><th class="py-1.5 pr-3">Process</th><th class="py-1.5 pr-3">Threads</th><th class="py-1.5 pr-3">Prio</th><th class="py-1.5">CPU ms</th></tr></thead>
+          <thead><tr class="text-slate-400 border-b border-slate-800"><th class="py-1 pr-2">PID</th><th class="py-1 pr-2">Process</th><th class="py-1 pr-2">Thr</th><th class="py-1">CPU ms</th></tr></thead>
           <tbody id="procBody" class="divide-y divide-slate-800/60 text-slate-200"></tbody>
         </table>
       </div>
 
       <div class="panel rounded-2xl p-4 flex flex-col">
-        <h2 class="text-sm font-semibold text-white mb-2">IEC 62304 Surgical Safety Audit Log</h2>
-        <div id="medLog" class="flex-1 bg-slate-950/75 rounded-xl border border-slate-800 p-3 space-y-1 text-xs mono max-h-48 overflow-y-auto"></div>
+        <h2 class="text-sm font-semibold text-white mb-2">IEC 62304 Safety Audit Log</h2>
+        <div id="medLog" class="flex-1 bg-slate-950/75 rounded-xl border border-slate-800 p-3 space-y-1 text-xs mono max-h-44 overflow-y-auto"></div>
       </div>
     </section>
   </div>
 
   <script>
     const logs = [];
+    const ecgHist = [];
+    const MAX_W = 60;
     let prevState = '';
     let lastJson = null;
 
@@ -134,40 +113,67 @@
       const blob = new Blob([JSON.stringify(lastJson, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = `qnx-medbot-iec62304-${Date.now()}.json`;
+      a.download = `qnx-medbot-v2-audit-${Date.now()}.json`;
       a.click();
     }
 
+    async function setTask(task) {
+      const res = await fetch(`/api/cmd?task=${task}`);
+      const d = await res.json();
+      pushLog(`Waypoint switched -> ${task.toUpperCase()}`, 'text-indigo-300');
+      render(d);
+    }
+
     async function sendCmd(action) {
-      try {
-        const res = await fetch(`/api/cmd?action=${action}`);
-        const d = await res.json();
-        lastJson = d;
-        if (action === 'collision') pushLog(`Tissue collision (>12N) -> QNX Pulse E-STOP in ${d.estop_last_us.toFixed(2)} µs`, 'text-rose-300');
-        else if (action === 'fault') pushLog('Servo fault injected -> FAULT_SAFE + infusion halted', 'text-amber-300');
-        else pushLog('Resumed 50 Hz surgical tracking', 'text-emerald-300');
-        render(d);
-      } catch (e) {}
+      const res = await fetch(`/api/cmd?action=${action}`);
+      const d = await res.json();
+      lastJson = d;
+      if (action === 'collision') pushLog(`Tissue collision (>12N) -> E-STOP in ${d.estop_last_us.toFixed(2)} µs`, 'text-rose-300');
+      else if (action === 'fault') pushLog('Servo fault -> FAULT_SAFE + infusion halted', 'text-amber-300');
+      else pushLog('Resumed 50 Hz surgical tracking', 'text-emerald-300');
+      render(d);
     }
 
     function drawArm(j) {
       const svg = document.getElementById('armSvg');
-      const bx = 110, by = 180;
+      const bx = 110, by = 165;
       const a1 = (j[1] * Math.PI) / 180;
       const a2 = ((j[1] + j[2]) * Math.PI) / 180;
       const a3 = ((j[1] + j[2] + j[4]) * Math.PI) / 180;
-      const x1 = bx + 95 * Math.cos(a1), y1 = by + 95 * Math.sin(a1);
-      const x2 = x1 + 80 * Math.cos(a2), y2 = y1 + 80 * Math.sin(a2);
-      const x3 = x2 + 45 * Math.cos(a3), y3 = y2 + 45 * Math.sin(a3);
+      const x1 = bx + 90 * Math.cos(a1), y1 = by + 90 * Math.sin(a1);
+      const x2 = x1 + 75 * Math.cos(a2), y2 = y1 + 75 * Math.sin(a2);
+      const x3 = x2 + 42 * Math.cos(a3), y3 = y2 + 42 * Math.sin(a3);
       svg.innerHTML = `
-        <rect x="75" y="180" width="70" height="16" rx="4" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
-        <line x1="${bx}" y1="${by}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="#38bdf8" stroke-width="8" stroke-linecap="round"/>
-        <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#818cf8" stroke-width="6" stroke-linecap="round"/>
+        <rect x="75" y="165" width="70" height="14" rx="4" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+        <line x1="${bx}" y1="${by}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="#38bdf8" stroke-width="7" stroke-linecap="round"/>
+        <line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#818cf8" stroke-width="5.5" stroke-linecap="round"/>
         <line x1="${x2.toFixed(1)}" y1="${y2.toFixed(1)}" x2="${x3.toFixed(1)}" y2="${y3.toFixed(1)}" stroke="#34d399" stroke-width="4" stroke-linecap="round"/>
-        <circle cx="${bx}" cy="${by}" r="6" fill="#f8fafc"/>
-        <circle cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="5" fill="#f8fafc"/>
-        <circle cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="4.5" fill="#f8fafc"/>
+        <circle cx="${bx}" cy="${by}" r="5.5" fill="#f8fafc"/>
+        <circle cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="4.5" fill="#f8fafc"/>
+        <circle cx="${x2.toFixed(1)}" cy="${y2.toFixed(1)}" r="4" fill="#f8fafc"/>
         <circle cx="${x3.toFixed(1)}" cy="${y3.toFixed(1)}" r="5" fill="#fb7185"/>
+      `;
+    }
+
+    function drawEcg() {
+      const svg = document.getElementById('ecgSvg');
+      if (ecgHist.length < 2) return;
+      const W = 600, H = 180, PAD = 16;
+      const xStep = (W - PAD * 2) / (MAX_W - 1);
+      const ecgPts = ecgHist.map((p, i) => {
+        const x = PAD + (i + (MAX_W - ecgHist.length)) * xStep;
+        const y = H * 0.65 - p.ecg * 65;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      const forcePts = ecgHist.map((p, i) => {
+        const x = PAD + (i + (MAX_W - ecgHist.length)) * xStep;
+        const y = H - PAD - (Math.min(p.force, 16) / 16) * (H - PAD * 2);
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      svg.innerHTML = `
+        <line x1="${PAD}" y1="${H*0.65}" x2="${W-PAD}" y2="${H*0.65}" stroke="rgba(148,163,184,0.12)" stroke-dasharray="3,3"/>
+        <polyline fill="none" stroke="#22d3ee" stroke-width="2" points="${forcePts}"/>
+        <polyline fill="none" stroke="#fb7185" stroke-width="2.5" points="${ecgPts}"/>
       `;
     }
 
@@ -185,29 +191,33 @@
       document.getElementById('kUp').textContent = `uptime ${d.uptime_sec}s`;
 
       document.getElementById('stateBadge').textContent = d.state;
+      document.getElementById('taskBadge').textContent = `TASK: ${d.task || 'BIOPSY'}`;
       if (prevState && prevState !== d.state) {
         pushLog(`Safety transition: ${prevState} -> ${d.state}`, d.state === 'TRACKING' ? 'text-emerald-300' : 'text-rose-300');
       }
       prevState = d.state;
 
       drawArm(d.joints);
+      ecgHist.push({ ecg: d.ecg_mv || 0, force: d.contact_force_n || 0 });
+      if (ecgHist.length > MAX_W) ecgHist.shift();
+      drawEcg();
+
       document.getElementById('jointBars').innerHTML = d.joints.map((ang, i) => `
         <div class="flex items-center gap-2">
-          <span class="w-8 text-cyan-300">J${i+1}</span>
-          <span class="w-16 text-white">${ang.toFixed(1)}°</span>
+          <span class="w-7 text-cyan-300">J${i+1}</span>
+          <span class="w-14 text-white">${ang.toFixed(1)}°</span>
           <div class="flex-1 h-2 bg-slate-900 rounded-full overflow-hidden">
             <div class="h-full bg-gradient-to-r from-cyan-500 to-indigo-500" style="width:${Math.min(100, Math.abs(ang))}%"></div>
           </div>
-          <span class="w-16 text-right text-amber-300">${d.torques[i].toFixed(2)} Nm</span>
+          <span class="w-14 text-right text-amber-300">${d.torques[i].toFixed(2)} Nm</span>
         </div>`).join('');
 
-      document.getElementById('procBody').innerHTML = (d.procs || []).map(p => `
+      document.getElementById('procBody').innerHTML = (d.procs || []).slice(0, 6).map(p => `
         <tr>
-          <td class="py-1.5 pr-3 text-cyan-300">${p.pid}</td>
-          <td class="py-1.5 pr-3 text-white font-semibold">${p.name}</td>
-          <td class="py-1.5 pr-3">${p.threads}</td>
-          <td class="py-1.5 pr-3">${p.prio}</td>
-          <td class="py-1.5">${p.cpu_ms}</td>
+          <td class="py-1 pr-2 text-cyan-300">${p.pid}</td>
+          <td class="py-1 pr-2 text-white font-semibold">${p.name}</td>
+          <td class="py-1 pr-2">${p.threads}</td>
+          <td class="py-1">${p.cpu_ms}</td>
         </tr>`).join('');
     }
 
@@ -220,9 +230,9 @@
       } catch (e) {}
     }
 
-    pushLog('Connected to QNX MedBot RT (/dev/medbot)');
+    pushLog('Connected to QNX MedBot RT v2.0 (/dev/medbot)');
     poll();
-    setInterval(poll, 500);
+    setInterval(poll, 220);
   </script>
 </body>
 </html>

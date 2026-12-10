@@ -40,6 +40,11 @@ class MedBotHandler(http.server.BaseHTTPRequestHandler):
 
         if parsed.path == "/api/cmd":
             qs = urllib.parse.parse_qs(parsed.query)
+            if "task" in qs:
+                t = qs["task"][0]
+                t = t if t in ("biopsy", "suture", "retract") else "biopsy"
+                self._proxy(f"/cmd?task={t}")
+                return
             act = qs.get("action", ["resume"])[0]
             if act not in ("collision", "fault", "resume"):
                 act = "resume"
